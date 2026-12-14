@@ -234,6 +234,7 @@ void OnTick()
    {
       ManagePositions1R(); // You will need to write this helper function
    }
+   ForceCacheSync();
    
    ENUM_TIMEFRAMES tfs[] = {PERIOD_M15, PERIOD_M30,PERIOD_H1,PERIOD_H4};
    for(int i=0;i<ArraySize(tfs);i++)
@@ -575,7 +576,7 @@ void OnTradeTransaction(const MqlTradeTransaction &trans,
       // Did ANY of the allowed timeframes have the correct pattern?
          bool hasValidSetup = false;
       //bool hasValidSetup = true;
-      if(sigM15 == tradeDirection || sigM30 == tradeDirection || sigH1 == tradeDirection || sigH4 == tradeDirection)
+      if(sigM5 == tradeDirection ||sigM15 == tradeDirection || sigM30 == tradeDirection || sigH1 == tradeDirection || sigH4 == tradeDirection)
       {
          hasValidSetup = true;
       }
@@ -641,7 +642,7 @@ void OnTradeTransaction(const MqlTradeTransaction &trans,
               
                int sigH4 = CheckCandlePattern(tradeSymbol, PERIOD_H4);
                
-               bool hasValidSetup = (sigM15 == tradeDirection || sigM30 == tradeDirection || sigH1 == tradeDirection|| sigH4 == tradeDirection);
+               bool hasValidSetup = (sigM5 == tradeDirection ||sigM15 == tradeDirection || sigM30 == tradeDirection || sigH1 == tradeDirection|| sigH4 == tradeDirection);
                //bool hasValidSetup = true;
 
                // 3. MASTER BLOCK CHECK: If limits are broken OR pattern is invalid, KILL IT.
@@ -1189,8 +1190,8 @@ string GetActiveSession()
    }
    
    // Outside all active global market hours (e.g., the gap between NY close and Asian open)
-    g_SessionActive = true;
-   return "NewYork";
+    g_SessionActive = false;
+   return "None";
    
    
 }
@@ -1602,14 +1603,13 @@ int CheckCandlePattern(string sym, ENUM_TIMEFRAMES tf)
 
 int CheckHigherTimeframeTrend(string sym)
 {
-   // 1. Get the Open and Close of the last closed 4-Hour candle
-   double h4Open  = iOpen(sym, PERIOD_H4, 1);
-   double h4Close = iClose(sym, PERIOD_H4, 1);
+
+   double h4Open  = iOpen(sym, PERIOD_H4, 0);
+   double h4Close = iClose(sym, PERIOD_H4, 0);
    
-   // 2. Get the Open and Close of the last closed Daily candle
-   double d1Open  = iOpen(sym, PERIOD_D1, 1);
-   double d1Close = iClose(sym, PERIOD_D1, 1);
-   
+   double d1Open  = iOpen(sym, PERIOD_D1, 0);
+   double d1Close = iClose(sym, PERIOD_D1, 0);
+    b     
    if(h4Open == 0 || d1Open == 0) 
    {
        Print("SentriX: Waiting for ", sym, " background history to synchronize...");
@@ -2287,13 +2287,14 @@ bool ValidateTradeBeforeExecution(int direction, string sym)
    bool violateSessionTrades = (g_MaxTradeSession > 0 && sessionTrades >= g_MaxTradeSession);
 
    // --- 2. Check 3-Candle Pattern Rules ---
+   int sigM5 = CheckCandlePattern(sym, PERIOD_M5);
    int sigM15 = CheckCandlePattern(sym, PERIOD_M15);
    int sigM30 = CheckCandlePattern(sym, PERIOD_M30);
    int sigH1  = CheckCandlePattern(sym, PERIOD_H1);
    int sigH4  = CheckCandlePattern(sym, PERIOD_H4);
 
    // Does ANY allowed timeframe have a setup matching the direction they clicked?
-   bool hasValidSetup = (sigM15 == direction || sigM30 == direction || sigH1 == direction || sigH4 == direction);
+   bool hasValidSetup = (sigM5== direction ||sigM15 == direction || sigM30 == direction || sigH1 == direction || sigH4 == direction);
 
    // --- 3. Evaluate Results ---
    if(violateSession || violateDaily || violateSessionTrades || !hasValidSetup)
@@ -2305,8 +2306,25 @@ bool ValidateTradeBeforeExecution(int direction, string sym)
       
       // Fire an alert to the user explaining exactly why the panel won't let them trade
       TriggerMT5Alert("SentriX Pre-Trade Block: " + reason);
-      return false; // ABORT: Do not call OrderSend!
+      return false; // ABORT: Do not call OrderSend!  
    }
 
    return true; // PASSED: Safe to send to broker
+}
+
+void ForceCacheSync()
+{
+   ENUM_TIMEFRAMES tfs[] = {PERIOD_M15, PERIOD_M30, PERIOD_H1, PERIOD_H4, PERIOD_D1};
+   
+   for(int i = 0; i < ArraySize(tfs); i++)
+   {
+      // Check if MT5 has let this background timeframe fall out of sync
+      if(!SeriesInfoInteger(_Symbol, tfs[i], SERIES_SYNCHRONIZED))
+      {
+         // Forcing a CopyTime read forces the terminal to flush the stale cache 
+         // and immediately download the live bar data from the broker.
+         datetime temp[1];
+         CopyTime(_Symbol, tfs[i], 0, 1, temp);
+      }
+   }
 }

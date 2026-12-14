@@ -198,7 +198,7 @@ namespace Sentrix
 
 
             
-            return "Asia";
+            return "Outside Allowed Session";
         }
 
         public bool IsWithMasterESTWindow()
